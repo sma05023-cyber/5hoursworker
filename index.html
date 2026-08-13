@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>교육공무직원 근태 계산기</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=SF+Pro+Display:wght@300;400;500;600;700&family=Roboto:wght@300;400;500;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; word-break: keep-all; }
+        :root { 
+            --apple-blue: #007aff; --apple-gray: #f5f5f7; --apple-dark: #1d1d1f; 
+            --google-blue: #1a73e8; --google-blue-hover: #1765cc; --google-blue-light: #e8f0fe; 
+            --google-red: #d93025; --google-green: #1e8e3e; 
+            --google-gray-50: #f8f9fa; --google-gray-100: #f1f3f4; --google-gray-200: #e8eaed; 
+            --google-gray-300: #dadce0; --google-gray-500: #9aa0a6; --google-gray-700: #5f6368; --google-gray-900: #202124; 
+            --border-radius: 8px; 
+            --shadow-1: 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); 
+        }
+        
+        body { font-family: 'SF Pro Display', 'Roboto', 'Noto Sans KR', sans-serif; background: var(--google-gray-50); color: var(--apple-dark); line-height: 1.6; min-height: 100vh; -webkit-font-smoothing: antialiased; }
+        
+        .calc-header { background: white; padding: 24px 20px; border-bottom: 1px solid var(--google-gray-200); box-shadow: var(--shadow-1); position: sticky; top: 0; z-index: 100; }
+        .calc-title-main { font-size: 28px; color: var(--google-gray-900); margin-bottom: 4px; }
+        .calc-subtitle { font-size: 15px; color: #86868b; }
+        
+        .calc-container { max-width: 1500px; margin: 24px auto; padding: 0 20px; } 
+        
+        /* 💡 빈 공간 없이 2개가 꽉 차도록 수정된 부분 */
+        .calc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; margin-top: 24px; }
+        
+        /* 화면이 좁아지면(스마트폰 등) 1줄로 표시되도록 설정 */
+        @media (max-width: 768px) {
+            .calc-grid { grid-template-columns: 1fr; }
+        }
+
+        .full-width { grid-column: 1 / -1; }
+        
+        .calc-card { background: white; border-radius: var(--border-radius); padding: 24px; box-shadow: var(--shadow-1); border: 1px solid var(--google-gray-200); }
+        .calc-card-title { font-size: 20px; margin-bottom: 20px; font-weight: 500; border-bottom: 1px solid var(--google-gray-200); padding-bottom: 16px; }
+        
+        .input-group { margin-bottom: 20px; min-width: 0; }
+        .input-group label { display: block; margin-bottom: 8px; color: var(--google-gray-700); font-size: 14px; font-weight: 500; }
+        
+        .calc-btn { width: 100%; padding: 12px 24px; background: var(--google-blue); border: none; border-radius: var(--border-radius); color: white; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s ease; margin-top: 8px; }
+        .calc-btn:hover { background: var(--google-blue-hover); }
+
+        .bosu-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
+        .bosu-table th { background: var(--google-gray-100); padding: 10px 8px; text-align: center; color: var(--google-gray-700); border: 1px solid var(--google-gray-200); white-space: nowrap; font-size: 13px; font-weight: 600; }
+        .bosu-table td { padding: 8px; border: 1px solid var(--google-gray-200); color: var(--google-gray-900); text-align: center; word-break: keep-all; }
+        
+        .small-btn { padding: 6px 12px; font-size: 12px; font-weight: 500; border: 1px solid var(--google-gray-300); background: white; border-radius: 4px; cursor: pointer; white-space: nowrap; color: var(--google-gray-700); }
+        .small-btn:hover { background: var(--google-gray-100); }
+
+        .guide-step { background: white; padding: 8px 16px; border-radius: 20px; border: 1px solid var(--google-gray-200); box-shadow: 0 1px 2px rgba(0,0,0,0.05); font-weight: 500; }
+        .guide-step.highlight { background: var(--google-blue-light); color: var(--google-blue); border-color: #cce0fc; font-weight: 600; }
+    </style>
+</head>
+<body>
+
+    <div class="calc-header">
+        <h1 class="calc-title-main">교육공무직원 근태 계산기</h1>
+        <p class="calc-subtitle">방학중 비근무 일수 및 연차 사용일수를 계산합니다</p>
+    </div>
+    
+    <div class="calc-container">
+        <div class="calc-grid">
+            
+            <div class="calc-card">
+                <h2 class="calc-card-title">1️⃣ 방학중 비근무일 계산기</h2>
+                <div class="input-group">
+                    <label>근무상황목록 파일 선택 (Excel/CSV)</label>
+                    <input type="file" id="vacationFile" accept=".xlsx,.xls,.csv" style="width: 100%; padding: 20px 10px; border: 2px dashed var(--google-gray-300); background: var(--google-gray-50); border-radius: var(--border-radius); cursor: pointer;">
+                </div>
+                <button class="calc-btn" onclick="processExcelFile('vacationFile', ['방학', '비근무'], 'vacationResultCard', 'vacationTotalCount', 'vacationTableBody')">📊 방학중 비근무일 계산하기</button>
+            </div>
+            
+            <div class="calc-card">
+                <h2 class="calc-card-title">2️⃣ 연차 사용일수 계산기</h2>
+                <div class="input-group">
+                    <label>근무상황목록 파일 선택 (Excel/CSV)</label>
+                    <input type="file" id="annualFile" accept=".xlsx,.xls,.csv" style="width: 100%; padding: 20px 10px; border: 2px dashed var(--google-gray-300); background: var(--google-gray-50); border-radius: var(--border-radius); cursor: pointer;">
+                </div>
+                <button class="calc-btn" onclick="processExcelFile('annualFile', ['연가', '반일연가'], 'annualResultCard', 'annualTotalCount', 'annualTableBody')">📊 연차 사용일수 계산하기</button>
+            </div>
+
+            <div id="vacationResultCard" class="calc-card full-width" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <h2 class="calc-card-title" style="margin:0; border:none; padding:0;">📋 방학중 비근무일 결과</h2>
+                    <button onclick="resetResult('vacationFile', 'vacationResultCard', 'vacationTableBody', 'vacationTotalCount')" class="small-btn">결과 초기화</button>
+                </div>
+                <div style="margin-bottom: 20px; padding: 16px; background: var(--google-blue-light); border-radius: var(--border-radius);">
+                    <div style="font-size: 14px; color: var(--google-gray-700); margin-bottom: 8px;">처리 완료</div>
+                    <div style="font-size: 24px; color: var(--google-blue); font-weight: 500;">총 <span id="vacationTotalCount">0</span>명 처리</div>
+                </div>
+                <table class="bosu-table">
+                    <thead>
+                        <tr>
+                            <th>성명</th>
+                            <th>직종</th>
+                            <th>합산 일수</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vacationTableBody"></tbody>
+                </table>
+            </div>
+
+            <div id="annualResultCard" class="calc-card full-width" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <h2 class="calc-card-title" style="margin:0; border:none; padding:0;">📋 연차 사용일수 결과</h2>
+                    <button onclick="resetResult('annualFile', 'annualResultCard', 'annualTableBody', 'annualTotalCount')" class="small-btn">결과 초기화</button>
+                </div>
+                <div style="margin-bottom: 20px; padding: 16px; background: var(--google-blue-light); border-radius: var(--border-radius);">
+                    <div style="font-size: 14px; color: var(--google-gray-700); margin-bottom: 8px;">처리 완료</div>
+                    <div style="font-size: 24px; color: var(--google-blue); font-weight: 500;">총 <span id="annualTotalCount">0</span>명 처리</div>
+                </div>
+                <table class="bosu-table">
+                    <thead>
+                        <tr>
+                            <th>성명</th>
+                            <th>직종</th>
+                            <th>합산 일수</th>
+                        </tr>
+                    </thead>
+                    <tbody id="annualTableBody"></tbody>
+                </table>
+            </div>
+
+            <div class="calc-card full-width" style="background: #f8f9fa;">
+                <h2 class="calc-card-title" style="font-size: 18px; margin-bottom: 16px; border-bottom: none; padding-bottom: 0;">💡 나이스(NEIS) 엑셀 파일 다운로드 방법</h2>
+                
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--google-gray-700); font-size: 15px;">
+                    <span class="guide-step">1️⃣ 근무상황관리</span>
+                    <span>➡️</span>
+                    <span class="guide-step">2️⃣ 연가 / 기타</span>
+                    <span>➡️</span>
+                    <span class="guide-step">3️⃣ 완결 (조회)</span>
+                    <span>➡️</span>
+                    <span class="guide-step highlight">4️⃣ 엑셀 다운로드 📥</span>
+                </div>
+                
+                <p style="margin-top: 16px; font-size: 14px; color: var(--google-gray-500);">
+                    ※ 다운로드한 엑셀 파일을 위의 <strong>[방학중 비근무일]</strong> 또는 <strong>[연차 사용일수]</strong> 영역에 맞게 업로드해주시면 자동으로 계산됩니다.
+                </p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 공통 엑셀 처리 함수
+         * @param {string} inputId - input type="file" 요소의 ID
+         * @param {Array} keywords - 찾고자 하는 근무상황 키워드 배열 (예: ['방학', '비근무'] 또는 ['연가'])
+         * @param {string} cardId - 결과를 보여줄 카드 영역 ID
+         * @param {string} countId - 총 인원수를 표시할 요소 ID
+         * @param {string} tbodyId - 테이블 데이터가 들어갈 tbody ID
+         */
+        function processExcelFile(inputId, keywords, cardId, countId, tbodyId) {
+            const fileInput = document.getElementById(inputId);
+            if (!fileInput.files.length) {
+                alert("엑셀 파일을 먼저 선택해주세요.");
+                return;
+            }
+
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+
+            reader.onload = function (e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    // 헤더를 배열 형태로 추출 (1행부터 시작)
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+                    if (jsonData.length < 2) {
+                        alert("데이터가 부족하거나 잘못된 형식의 파일입니다.");
+                        return;
+                    }
+
+                    // 열(Column) 인덱스 찾기
+                    let headerRowIdx = -1;
+                    let nameIdx = -1, jobIdx = -1, statusIdx = -1, daysIdx = -1;
+
+                    // 상위 10개 행 내에서 헤더 찾기 (학교별 양식 차이 대응)
+                    for (let i = 0; i < Math.min(10, jsonData.length); i++) {
+                        const row = jsonData[i];
+                        for (let j = 0; j < row.length; j++) {
+                            const cellValue = String(row[j]).replace(/\s/g, ''); // 공백 제거 후 비교
+                            if (cellValue.includes('성명') || cellValue.includes('이름')) nameIdx = j;
+                            if (cellValue.includes('직종')) jobIdx = j;
+                            if (cellValue.includes('근무상황') || cellValue.includes('종류')) statusIdx = j;
+                            if (cellValue.includes('일수') || cellValue.includes('시간')) daysIdx = j;
+                        }
+                        // 성명과 근무상황 열을 찾았다면 해당 행을 헤더로 간주
+                        if (nameIdx !== -1 && statusIdx !== -1) {
+                            headerRowIdx = i;
+                            break;
+                        }
+                    }
+
+                    if (nameIdx === -1 || statusIdx === -1) {
+                        alert("엑셀 파일에서 '성명(이름)' 또는 '근무상황(종류)' 열을 찾을 수 없습니다. 양식을 확인해주세요.");
+                        return;
+                    }
+
+                    // 직원별 데이터 합산 객체
+                    const resultData = {};
+
+                    // 헤더 다음 행부터 데이터 추출
+                    for (let i = headerRowIdx + 1; i < jsonData.length; i++) {
+                        const row = jsonData[i];
+                        const name = String(row[nameIdx] || '').trim();
+                        if (!name) continue; // 이름이 없으면 스킵 (빈 줄)
+
+                        const status = String(row[statusIdx] || '').trim();
+                        const job = jobIdx !== -1 ? String(row[jobIdx] || '').trim() : '-';
+                        let days = 0;
+
+                        // 키워드 포함 여부 확인 (예: '방학중비근무'에 '방학' 또는 '비근무'가 포함되어 있는지)
+                        const isMatch = keywords.some(keyword => status.includes(keyword));
+
+                        if (isMatch) {
+                            if (daysIdx !== -1) {
+                                // 일수 열이 있으면 해당 값을 숫자로 변환
+                                days = parseFloat(String(row[daysIdx]).replace(/[^0-9.]/g, '')) || 0;
+                            } else {
+                                // 일수 열을 못 찾았다면 기본 1일로 간주
+                                days = 1; 
+                            }
+
+                            if (!resultData[name]) {
+                                resultData[name] = { job: job, totalDays: 0 };
+                            }
+                            resultData[name].totalDays += days;
+                        }
+                    }
+
+                    // 화면 렌더링
+                    renderResultTable(resultData, cardId, countId, tbodyId);
+
+                } catch (error) {
+                    alert("파일을 처리하는 중 오류가 발생했습니다: " + error.message);
+                }
+            };
+
+            reader.readAsArrayBuffer(file);
+        }
+
+        // 결과 테이블 렌더링 함수
+        function renderResultTable(resultData, cardId, countId, tbodyId) {
+            const tbody = document.getElementById(tbodyId);
+            tbody.innerHTML = ''; // 기존 내역 초기화
+
+            const names = Object.keys(resultData);
+            
+            if (names.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" style="color:var(--google-gray-500);">조건에 일치하는 데이터가 없습니다.</td></tr>`;
+            } else {
+                names.forEach(name => {
+                    const data = resultData[name];
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td style="font-weight:500;">${name}</td>
+                        <td style="color:var(--google-gray-700);">${data.job || '-'}</td>
+                        <td style="color:var(--google-blue); font-weight:600;">${data.totalDays} 일</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            document.getElementById(countId).textContent = names.length;
+            document.getElementById(cardId).style.display = 'block';
+        }
+
+        // 결과 및 입력창 초기화 함수
+        function resetResult(inputId, cardId, tbodyId, countId) {
+            document.getElementById(inputId).value = '';
+            document.getElementById(cardId).style.display = 'none';
+            document.getElementById(tbodyId).innerHTML = '';
+            document.getElementById(countId).textContent = "0";
+        }
+    </script>
+</body>
+</html>
