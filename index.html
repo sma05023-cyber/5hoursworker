@@ -4,11 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>교육공무직원 근태 계산기</title>
-    <!-- 세련된 폰트(Pretendard) 로드 -->
     <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <style>
-        /* ===================== 디자인 토큰 (참고자료 반영) ===================== */
+        /* ===================== 디자인 토큰 ===================== */
         * { margin: 0; padding: 0; box-sizing: border-box; word-break: keep-all; }
         :root { 
             --brand: #1d4ed8;
@@ -109,7 +108,7 @@
 
     <div class="calc-header">
         <h1 class="calc-title-main">교육공무직원 근태 계산기</h1>
-        <p class="calc-subtitle">방학중 비근무 일수 및 연차 사용일수를 계산합니다</p>
+        <p class="calc-subtitle">방학중 비근무 일수 및 연차 사용일수를 계산합니다 (휴게시간 포함 맞춤 환산)</p>
     </div>
     
     <div class="calc-container">
@@ -180,7 +179,7 @@
             </div>
 
             <div class="calc-card full-width" style="background: var(--canvas); border-color: var(--line); box-shadow: none;">
-                <h2 class="calc-card-title" style="font-size: 18px; margin-bottom: 20px; border-bottom: none; padding-bottom: 0;">💡 나이스(NEIS) 엑셀 파일 다운로드 방법</h2>
+                <h2 class="calc-card-title" style="font-size: 18px; margin-bottom: 20px; border-bottom: none; padding-bottom: 0;">💡 안내사항 및 엑셀 다운로드 방법</h2>
                 
                 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--ink-2); font-size: 15px;">
                     <span class="guide-step">1️⃣ 근무상황관리</span>
@@ -193,7 +192,8 @@
                 </div>
                 
                 <p style="margin-top: 20px; font-size: 14.5px; color: var(--ink-3); font-weight: 500;">
-                    ※ 다운로드한 엑셀 파일을 위의 <strong style="color: var(--ink);">[방학중 비근무일]</strong> 또는 <strong style="color: var(--ink);">[연차 사용일수]</strong> 영역에 맞게 업로드해주시면 자동으로 계산됩니다.
+                    ※ 나이스 엑셀 양식의 <strong>C열(성명), D열(직종), F열(일수), G/H열(종별 및 사유)</strong> 데이터를 기준으로 계산됩니다.<br>
+                    ※ <strong>초등돌봄전담사, 환경실무원</strong>은 휴게시간을 포함한 <strong>5.5시간(5시간 30분)</strong>을 1일 기준으로 완벽하게 자동 환산합니다. (분 단위 계산 포함)
                 </p>
             </div>
 
@@ -201,14 +201,19 @@
     </div>
 
     <script>
-        /**
-         * 공통 엑셀 처리 함수
-         * @param {string} inputId - input type="file" 요소의 ID
-         * @param {Array} keywords - 찾고자 하는 근무상황 키워드 배열 (예: ['방학', '비근무'] 또는 ['연가'])
-         * @param {string} cardId - 결과를 보여줄 카드 영역 ID
-         * @param {string} countId - 총 인원수를 표시할 요소 ID
-         * @param {string} tbodyId - 테이블 데이터가 들어갈 tbody ID
-         */
+        // 💡 5시간 근무 직종 설정 (휴게시간 30분 포함 5.5시간으로 세팅!)
+        const workingHoursMap = {
+            '초등돌봄전담사': 5.5,
+            '환경실무원': 5.5
+        };
+
+        // 나이스 엑셀 고정 열 위치 (A열=0, B열=1 ...)
+        const colName = 2;   // C열: 성명
+        const colJob = 3;    // D열: 직종
+        const colDays = 5;   // F열: 일수/기간
+        const colType = 6;   // G열: 종별 (연가 등)
+        const colReason = 7; // H열: 사유 용무 (방학중 비근무 등)
+
         function processExcelFile(inputId, keywords, cardId, countId, tbodyId) {
             const fileInput = document.getElementById(inputId);
             if (!fileInput.files.length) {
@@ -224,7 +229,6 @@
                     const data = new Uint8Array(e.target.result);
                     const workbook = XLSX.read(data, { type: 'array' });
                     const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                    // 헤더를 배열 형태로 추출 (1행부터 시작)
                     const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
                     if (jsonData.length < 2) {
@@ -232,56 +236,65 @@
                         return;
                     }
 
-                    // 열(Column) 인덱스 찾기
-                    let headerRowIdx = -1;
-                    let nameIdx = -1, jobIdx = -1, statusIdx = -1, daysIdx = -1;
-
-                    // 상위 10개 행 내에서 헤더 찾기 (학교별 양식 차이 대응)
-                    for (let i = 0; i < Math.min(10, jsonData.length); i++) {
-                        const row = jsonData[i];
-                        for (let j = 0; j < row.length; j++) {
-                            const cellValue = String(row[j]).replace(/\s/g, ''); // 공백 제거 후 비교
-                            if (cellValue.includes('성명') || cellValue.includes('이름')) nameIdx = j;
-                            if (cellValue.includes('직종')) jobIdx = j;
-                            if (cellValue.includes('근무상황') || cellValue.includes('종류')) statusIdx = j;
-                            if (cellValue.includes('일수') || cellValue.includes('시간')) daysIdx = j;
-                        }
-                        // 성명과 근무상황 열을 찾았다면 해당 행을 헤더로 간주
-                        if (nameIdx !== -1 && statusIdx !== -1) {
-                            headerRowIdx = i;
-                            break;
-                        }
-                    }
-
-                    if (nameIdx === -1 || statusIdx === -1) {
-                        alert("엑셀 파일에서 '성명(이름)' 또는 '근무상황(종류)' 열을 찾을 수 없습니다. 양식을 확인해주세요.");
-                        return;
-                    }
-
-                    // 직원별 데이터 합산 객체
                     const resultData = {};
 
-                    // 헤더 다음 행부터 데이터 추출
-                    for (let i = headerRowIdx + 1; i < jsonData.length; i++) {
+                    // 모든 행을 순회하면서 데이터 추출
+                    for (let i = 0; i < jsonData.length; i++) {
                         const row = jsonData[i];
-                        const name = String(row[nameIdx] || '').trim();
-                        if (!name) continue; // 이름이 없으면 스킵 (빈 줄)
+                        
+                        const name = String(row[colName] || '').trim();
+                        if (!name || name.includes('성명') || name.includes('이름')) continue;
 
-                        const status = String(row[statusIdx] || '').trim();
-                        const job = jobIdx !== -1 ? String(row[jobIdx] || '').trim() : '-';
-                        let days = 0;
-
-                        // 키워드 포함 여부 확인 (예: '방학중비근무'에 '방학' 또는 '비근무'가 포함되어 있는지)
-                        const isMatch = keywords.some(keyword => status.includes(keyword));
+                        const job = String(row[colJob] || '').trim();
+                        const statusStr = String(row[colType] || '').trim() + " " + String(row[colReason] || '').trim();
+                        
+                        const isMatch = keywords.some(keyword => statusStr.includes(keyword));
 
                         if (isMatch) {
-                            if (daysIdx !== -1) {
-                                // 일수 열이 있으면 해당 값을 숫자로 변환
-                                days = parseFloat(String(row[daysIdx]).replace(/[^0-9.]/g, '')) || 0;
-                            } else {
-                                // 일수 열을 못 찾았다면 기본 1일로 간주
-                                days = 1; 
+                            let days = 0;
+                            // F열 일수/기간 추출 (공백 제거)
+                            const timeStr = String(row[colDays] || '').replace(/\s/g, ''); 
+                            
+                            let parsedDays = 0;
+                            let parsedHours = 0;
+                            let parsedMins = 0;
+
+                            // 1️⃣ '일' 추출
+                            const dayMatch = timeStr.match(/([0-9.]+)일/);
+                            if (dayMatch) {
+                                parsedDays = parseFloat(dayMatch[1]);
+                            } else if (!timeStr.includes('시간') && !timeStr.includes('분') && timeStr.match(/[0-9.]+/)) {
+                                // "1", "0.5" 처럼 숫자만 있는 경우
+                                parsedDays = parseFloat(timeStr.match(/[0-9.]+/)[0]);
                             }
+
+                            // 2️⃣ '시간' 추출
+                            const hourMatch = timeStr.match(/([0-9.]+)시간/);
+                            if (hourMatch) {
+                                parsedHours = parseFloat(hourMatch[1]);
+                            }
+
+                            // 3️⃣ '분' 추출 (추가된 부분!)
+                            const minMatch = timeStr.match(/([0-9.]+)분/);
+                            if (minMatch) {
+                                parsedMins = parseFloat(minMatch[1]);
+                            }
+
+                            // 직종별 기준 근무시간 확인 (기본 8시간)
+                            let standardHours = 8;
+                            for (const [key, hours] of Object.entries(workingHoursMap)) {
+                                if (job.includes(key)) {
+                                    standardHours = hours;
+                                    break;
+                                }
+                            }
+
+                            // 총 시간을 계산 (시간 + 분/60)
+                            const totalHours = parsedHours + (parsedMins / 60);
+
+                            // 일수 = 일 + (총 합산 시간 / 기준 근무시간)
+                            // 예: 5시간 30분 -> 5.5시간 / 5.5 = 1일
+                            days = parsedDays + (totalHours / standardHours);
 
                             if (!resultData[name]) {
                                 resultData[name] = { job: job, totalDays: 0 };
@@ -290,7 +303,6 @@
                         }
                     }
 
-                    // 화면 렌더링
                     renderResultTable(resultData, cardId, countId, tbodyId);
 
                 } catch (error) {
@@ -301,10 +313,9 @@
             reader.readAsArrayBuffer(file);
         }
 
-        // 결과 테이블 렌더링 함수
         function renderResultTable(resultData, cardId, countId, tbodyId) {
             const tbody = document.getElementById(tbodyId);
-            tbody.innerHTML = ''; // 기존 내역 초기화
+            tbody.innerHTML = ''; 
 
             const names = Object.keys(resultData);
             
@@ -314,10 +325,14 @@
                 names.forEach(name => {
                     const data = resultData[name];
                     const tr = document.createElement('tr');
+                    
+                    // 소수점 3자리까지만 표기
+                    const displayDays = Number(data.totalDays.toFixed(3));
+                    
                     tr.innerHTML = `
                         <td style="font-weight:700;">${name}</td>
                         <td style="color:var(--ink-3);">${data.job || '-'}</td>
-                        <td style="color:var(--brand); font-weight:800;">${data.totalDays} 일</td>
+                        <td style="color:var(--brand); font-weight:800;">${displayDays} 일</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -328,7 +343,6 @@
             document.getElementById(cardId).scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
-        // 결과 및 입력창 초기화 함수
         function resetResult(inputId, cardId, tbodyId, countId) {
             document.getElementById(inputId).value = '';
             document.getElementById(cardId).style.display = 'none';
